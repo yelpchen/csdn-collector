@@ -6,7 +6,9 @@ from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
 
-from .cleaner import SkipArticleError, clean_csdn_html
+from .cleaner import SkipArticleError
+from .collector import collect_one
+from .config import load_settings
 from .downloader import Downloader
 from .downloader import WafChallengeError
 from .session_importer import BASE_DIR
@@ -22,23 +24,25 @@ def _collect(folder: str, out: Path, cookie: str, *, item: SearchItem | None = N
     store = LocalMarkdownStore(out)
     counts = {"成功": 0, "跳过": 0, "失败": 0}
     try:
-        with closing(Downloader(cookie=cookie)) as downloader:
+        settings = load_settings()
+        with closing(Downloader(settings.min_delay, settings.max_delay, cookie=cookie)) as downloader:
             if item is None:
                 with console.status("正在搜索 CSDN 博客"):
                     items = search_csdn_blogs(downloader, folder, limit)
             else:
                 items = [item]
+                folder = store.single_folder(item.author_id, item.article_id)
             if not items:
                 console.print("没有匹配的博客文章")
             with Progress(console=console) as progress:
                 task = progress.add_task("采集文章", total=len(items))
                 for current in items:
                     try:
-                        if store.exists(folder, current.article_id):
+                        collected = collect_one(downloader, store, folder, current, settings,
+                                                lambda line: console.print(line, markup=False))
+                        if collected is None:
                             raise SkipArticleError("本地已存在")
-                        html = downloader.get_text(current.url)
-                        post = clean_csdn_html(html, current.url, current)
-                        path = store.save(folder, post)
+                        _, path = collected
                         result, message = "成功", str(path)
                     except WafChallengeError as exc:
                         counts["失败"] += 1
@@ -96,4 +100,4 @@ def main(default_out: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(BASE_DIR / "output")
+    main(load_settings().output_path)

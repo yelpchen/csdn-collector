@@ -1,7 +1,9 @@
+import ipaddress
 import random
 import re
+import socket
 from threading import Event
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from curl_cffi import requests
@@ -44,9 +46,11 @@ class Downloader:
         self.stop = stop or Event()
         self.browser = BrowserSession(cookie) if cookie else (browser or load_session())
         self.session = requests.Session(impersonate="chrome124")
+        self.images = requests.Session(impersonate="chrome124", discard_cookies=True)
 
     def close(self) -> None:
         self.session.close()
+        self.images.close()
 
     def check_stop(self) -> None:
         if self.stop.is_set():
@@ -94,6 +98,52 @@ class Downloader:
 
     def get_text(self, url: str) -> str:
         return self._get(url).text
+
+    def get_image_bytes(self, url: str, referer: str = "https://blog.csdn.net/") -> tuple[bytes, str]:
+        """使用独立会话，绝不向图床发送文章 Cookie。重定向逐跳检查。"""
+        headers = {"Referer": referer, "Accept": "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.5"}
+        if self.browser and self.browser.headers.get("User-Agent"):
+            headers["User-Agent"] = self.browser.headers["User-Agent"]
+        for _ in range(5):
+            self.check_stop()
+            parts = urlsplit(url)
+            if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
+                    or parts.port not in (None, 80, 443) or "\\" in parts.netloc):
+                raise ValueError("不支持的图片地址")
+            records = socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
+            if not records or any(not ipaddress.ip_address(r[4][0]).is_global for r in records):
+                raise ValueError("不下载内网地址的图片")
+            if self.stop.wait(random.uniform(0.15, 0.35)):
+                raise Stopped("任务已停止")
+            try:
+                with self.images.stream(
+                    "GET", url, headers=headers, default_headers="User-Agent" not in headers,
+                    timeout=18, allow_redirects=False,
+                ) as response:
+                    self.check_stop()
+                    status = response.status_code
+                    if status in (301, 302, 303, 307, 308) and response.headers.get("Location"):
+                        url = urljoin(url, response.headers["Location"])
+                        continue
+                    if status != 200:
+                        raise ValueError(f"图片 HTTP {status}")
+                    mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                    if mime and not mime.startswith("image/") and mime != "application/octet-stream":
+                        raise ValueError("响应不是图片")
+                    data = bytearray()
+                    for chunk in response.iter_content():
+                        self.check_stop()
+                        if len(data) + len(chunk) > 50 * 1024 * 1024:
+                            raise ValueError("图片超过 50 MiB")
+                        data.extend(chunk)
+                    self.check_stop()
+                    if not data:
+                        raise ValueError("图片内容为空")
+                    return bytes(data), mime
+            except RequestException as exc:
+                self.check_stop()
+                raise ValueError("图片连接失败") from exc
+        raise ValueError("图片重定向次数过多")
 
     def get_json(self, url: str, params: dict) -> dict:
         response = self._get(url, params)

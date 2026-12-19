@@ -56,7 +56,8 @@ def _markdown(content: Tag) -> str:
             if annotation and (tex := annotation.get_text().strip()):
                 protect(node, f"{delimiter}{tex}{delimiter}", delimiter == "$$")
 
-    body = markdownify(str(content), heading_style="ATX", bs4_options="html.parser")
+    body = markdownify(str(content), heading_style="ATX", bs4_options="html.parser",
+                       keep_inline_images_in=["td", "th", "a", "h1", "h2", "h3", "h4", "h5", "h6"])
     body = re.sub(r"\n(?:[ \t]*\n)+", "\n\n", body).strip()
     for token, value in replacements.items():
         body = body.replace(token, value)
@@ -137,7 +138,7 @@ def _tags(raw, title: str) -> list[str]:
 
 
 def clean_csdn_html(
-    html: str, url: str, fallback_item: SearchItem | None = None
+    html: str, url: str, fallback_item: SearchItem | None = None, *, prepare_images=None
 ) -> CleanedPost:
     parsed = parse_csdn_url(url)
     if not parsed:
@@ -179,4 +180,6 @@ def clean_csdn_html(
     tags = tags or _tags(meta("keywords"), title) or _tags(fallback.tags, title)
     for hidden in content.select(".hide-article-box"):
         hidden.decompose()
+    if prepare_images is not None:
+        prepare_images(content)
     return CleanedPost(article_id, clean_url, title, author_id, author, published, tags, _markdown(content))

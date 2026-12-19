@@ -11,6 +11,8 @@ import customtkinter as ctk
 from bs4 import BeautifulSoup
 
 from .cleaner import ArticleTruncatedError, SkipArticleError, clean_csdn_html
+from .collector import collect_one
+from .config import Settings, load_settings, save_settings
 from .downloader import Downloader, Stopped, WafChallengeError
 from .models import SearchItem, UiMessage, parse_csdn_url
 from .searcher import search_csdn_blogs
@@ -41,9 +43,18 @@ class Collector(ctk.CTk):
         self.stop = threading.Event()
         self.busy = False
         self.paused = False
+        settings_issue = None
+        try:
+            self.settings = load_settings()
+            self.settings.output_path
+        except (ValueError, RuntimeError, OSError):
+            self.settings = Settings()
+            settings_issue = "config.yaml 无法加载，暂用默认参数。请在设置页检查并保存。"
         self._session_panel()
         self._workspace()
         self._logs()
+        if settings_issue:
+            self.log(settings_issue)
         self.protocol("WM_DELETE_WINDOW", self._close)
         try:
             session = load_session()
@@ -99,8 +110,8 @@ class Collector(ctk.CTk):
                              segmented_button_unselected_color="#415A79", text_color="white")
         tabs.pack(fill="x", padx=20, pady=(6, 0))
         tab = tabs.add("🔍  搜索与采集")
-        for name, hint in (("⚙  图片与高级设置", "阶段二开放"), ("📡  定时监控与知识库检索", "阶段三开放")):
-            self.label(tabs.add(name), hint, self.bold, MUTED).pack(expand=True)
+        self._settings_panel(tabs.add("⚙  图片与高级设置"))
+        self.label(tabs.add("📡  定时监控与知识库检索"), "阶段三开放", self.bold, MUTED).pack(expand=True)
         row = self.row(tab, 11)
         self.query = ctk.CTkEntry(row, font=self.font, height=36, placeholder_text="关键词或 CSDN 文章链接")
         self.query.pack(side="left", fill="x", expand=True)
@@ -116,7 +127,7 @@ class Collector(ctk.CTk):
         row = self.row(tab, 10)
         self.label(row, "保存到", self.small, MUTED).pack(side="left", padx=(0, 10))
         self.folder = ctk.CTkEntry(row, font=self.small, height=35)
-        self.folder.insert(0, str(BASE_DIR / "output"))
+        self.folder.insert(0, str(self.settings.output_path))
         self.folder.pack(side="left", fill="x", expand=True)
         self.button(row, "选择目录", self.choose, width=92).pack(side="left", padx=9)
         self.button(row, "📂  打开输出目录", self.open_dir, width=142).pack(side="left")
@@ -140,6 +151,79 @@ class Collector(ctk.CTk):
             number.pack(pady=(4, 0))
             self.label(cell, name, self.small, MUTED).pack(pady=(0, 3))
             self.stats.append(number)
+
+    def _settings_panel(self, tab):
+        columns = self.row(tab, 10)
+        left = ctk.CTkFrame(columns, fg_color="transparent")
+        right = ctk.CTkFrame(columns, fg_color="transparent")
+        left.pack(side="left", fill="both", expand=True)
+        right.pack(side="right", fill="both", expand=True)
+        self.switches = []
+        for name in ("下载正文图片到本地 (assets/)", "自动去除 CSDN 图片水印 (x-oss-process)",
+                     "覆盖重新采集本地已存在的文章"):
+            switch = ctk.CTkSwitch(left, text=name, font=self.font, text_color=INK,
+                                   progress_color=BLUE, switch_width=39, switch_height=21)
+            switch.pack(anchor="w", pady=6)
+            self.switches.append(switch)
+        self.label(right, "文章请求间隔（秒）", self.small, MUTED).pack(anchor="w")
+        delays = ctk.CTkFrame(right, fg_color="transparent")
+        delays.pack(fill="x", pady=3)
+        self.delays = []
+        for label in ("最小", "最大"):
+            self.label(delays, label, self.small).pack(side="left", padx=(0, 7))
+            entry = ctk.CTkEntry(delays, width=85, font=self.font, height=32)
+            entry.pack(side="left", padx=(0, 18))
+            self.delays.append(entry)
+        self.label(right, "图片间隔为 0.15 至 0.35 秒，单张失败保留原链接。", self.small, MUTED).pack(anchor="w")
+        row = self.row(tab, 6)
+        self.label(row, "默认输出目录", self.small).pack(side="left", padx=(0, 10))
+        self.default_dir = ctk.CTkEntry(row, font=self.small, height=33)
+        self.default_dir.pack(side="left", expand=True, fill="x")
+        self.button(row, "选择目录", lambda: self.choose(self.default_dir), width=95).pack(side="right", padx=(8, 0))
+        row = self.row(tab, 12)
+        self.button(row, "💾  保存设置", self.save_options, True, 135).pack(side="left")
+        self.button(row, "↺  恢复默认", self.reset_options, width=120).pack(side="left", padx=10)
+        self.notice = self.label(row, "相对路径按程序所在目录解析。", self.small, MUTED)
+        self.notice.pack(side="left", padx=6)
+        self.fill_options(self.settings)
+
+    @staticmethod
+    def fill_field(widget, value):
+        widget.delete(0, "end")
+        widget.insert(0, str(value))
+
+    def fill_options(self, settings):
+        flags = (settings.download_images, settings.strip_watermark, settings.overwrite)
+        for switch, state in zip(self.switches, flags):
+            if state:
+                switch.select()
+            else:
+                switch.deselect()
+        for field, value in zip(self.delays, (settings.min_delay, settings.max_delay)):
+            self.fill_field(field, value)
+        self.fill_field(self.default_dir, settings.output_dir)
+
+    def reset_options(self):
+        self.fill_options(Settings())
+        self.save_options()
+
+    def save_options(self):
+        try:
+            flags = [bool(s.get()) for s in self.switches]
+            settings = Settings(*flags, float(self.delays[0].get()), float(self.delays[1].get()),
+                                self.default_dir.get().strip())
+            directory = settings.output_path
+            if directory.exists() and not directory.is_dir():
+                raise ValueError("输出路径必须是目录")
+            save_settings(settings)
+        except (ValueError, OSError, RuntimeError) as exc:
+            messagebox.showerror("未保存设置", f"请检查间隔、输出目录和文件权限。\n{exc}", parent=self)
+            return
+        self.settings = settings
+        self.fill_field(self.folder, directory)
+        note = "已保存，当前任务结束后使用新设置。" if self.busy else "设置已保存并生效。"
+        self.notice.configure(text=note, text_color=GREEN)
+        self.log(note + (" 覆盖重采已开启。" if settings.overwrite else " 将跳过本地已有文章。"))
 
     def _logs(self):
         row = self.row(self, 6)
@@ -205,14 +289,13 @@ class Collector(ctk.CTk):
             self.status("未导入会话", MUTED)
             self.log("已清除本机会话。")
 
-    def choose(self):
+    def choose(self, entry=None):
         folder = filedialog.askdirectory(parent=self)
         if folder:
-            self.folder.delete(0, "end")
-            self.folder.insert(0, folder)
+            self.fill_field(entry if entry is not None else self.folder, folder)
 
     def open_dir(self):
-        path = Path(self.folder.get().strip() or BASE_DIR / "output")
+        path = Path(self.folder.get().strip() or self.settings.output_path)
         path.mkdir(exist_ok=True, parents=True)
         os.startfile(str(path.resolve()))
 
@@ -230,11 +313,12 @@ class Collector(ctk.CTk):
         self.testing = test
         self.controls()
         self.phase.configure(text="连接测试" if test else "正在采集")
-        self.log("测试文章连接。" if test else "开始采集，已有文章将自动跳过。")
+        mode = "覆盖已有文章" if self.settings.overwrite else "跳过已有文章"
+        self.log("测试文章连接。" if test else f"开始采集 · {mode}")
         if not test:
             self.update_counts([0] * 6)
         args = (test, query, int(self.limit.get()), "new" if self.sort.get() == "最新发布" else "0",
-                Path(self.folder.get().strip() or BASE_DIR / "output"))
+                Path(self.folder.get().strip() or self.settings.output_path), self.settings)
         threading.Thread(target=self._work, args=args, daemon=True).start()
 
     def controls(self):
@@ -265,19 +349,20 @@ class Collector(ctk.CTk):
             info += f" · {exc.reason_code} {exc}，不保存测试页"
         self.emit("connected", ("会话可连接" if d.browser else "匿名可连接", info))
 
-    def _work(self, test, query, limit, sort, out):
+    def _work(self, test, query, limit, sort, out, settings):
         counts = [0] * 6
         end = "测试完成" if test else "采集完成"
         try:
-            with closing(Downloader(stop=self.stop)) as d:
+            with closing(Downloader(settings.min_delay, settings.max_delay, stop=self.stop)) as d:
                 if test:
                     self._test(d)
                     return
                 store = LocalMarkdownStore(out)
                 parsed = parse_csdn_url(query)
                 if parsed:
-                    url, folder, aid = parsed
-                    items = [SearchItem(aid, url, "", folder)]
+                    url, author, aid = parsed
+                    folder = store.single_folder(author, aid)
+                    items = [SearchItem(aid, url, "", author)]
                 else:
                     folder = query
                     items = search_csdn_blogs(d, query, limit, sort)
@@ -288,14 +373,12 @@ class Collector(ctk.CTk):
                     d.check_stop()
                     name = item.title or item.article_id
                     try:
-                        if store.exists(folder, item.article_id):
+                        result = collect_one(d, store, folder, item, settings, lambda line: self.emit("log", line))
+                        if result is None:
                             counts[2] += 1
                             self.emit("log", f"本地已存在 · {name}")
                         else:
-                            html = d.get_text(item.url)
-                            post = clean_csdn_html(html, item.url, item)
-                            d.check_stop()
-                            path = store.save(folder, post)
+                            post, path = result
                             counts[1] += 1
                             self.emit("log", f"已保存 · {post.title}  |  {post.author_name}  |  {post.published_at}  |  {', '.join(post.tags)}\n    {path}")
                     except (WafChallengeError, Stopped):

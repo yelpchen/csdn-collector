@@ -24,8 +24,24 @@ class LocalMarkdownStore:
         return self.base_dir / _safe_name(folder_name, 60)
 
     def exists(self, folder_name: str, article_id: str) -> bool:
+        return self.existing_path(folder_name, article_id) is not None
+
+    def existing_path(self, folder_name: str, article_id: str) -> Path | None:
         folder = self._folder(folder_name, article_id)
-        return any(path.is_file() for path in folder.glob(f"{article_id}_*.md"))
+        return next((p for p in folder.glob(f"{article_id}_*.md") if p.is_file()), None)
+
+    def single_folder(self, author_id: str, article_id: str) -> str:
+        if self.exists(author_id, article_id):
+            return author_id
+        matches = [p for p in self.base_dir.glob(f"*/{article_id}_*.md")
+                   if p.is_file() and p.resolve().is_relative_to(self.base_dir)]
+        return matches[0].parent.name if len(matches) == 1 else author_id
+
+    def folder_path(self, folder_name: str, article_id: str) -> Path:
+        path = self._folder(folder_name, article_id)
+        if not path.resolve().is_relative_to(self.base_dir):
+            raise OSError("分类目录不在输出根目录内")
+        return path
 
     def save(self, folder_name: str, post: CleanedPost) -> Path:
         folder = self._folder(folder_name, post.article_id)
@@ -35,7 +51,7 @@ class LocalMarkdownStore:
         if length >= 255:
             raise OSError("输出路径过长，请用 --out 指定更短的路径")
         title = _safe_name(post.title, min(100, 255 - length))
-        path = folder / f"{prefix}{title}.md"
+        path = self.existing_path(folder_name, post.article_id) or folder / f"{prefix}{title}.md"
         fields = {
             "title": post.title,
             "article_id": post.article_id,

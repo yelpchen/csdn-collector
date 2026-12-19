@@ -36,7 +36,7 @@ try {
     }
     [IO.Directory]::CreateDirectory($target) | Out-Null
     [IO.Directory]::CreateDirectory($backup) | Out-Null
-    $names = @("session.json", "config.yaml", "output")
+    $names = @("session.json", "config.yaml", "output", "kb.db", "kb.db-wal", "kb.db-shm", "kb.db-journal")
     Write-Host "Temporary user data backup: $backup"
     try {
         foreach ($name in $names) {

@@ -7,5 +7,7 @@ dist/
 output/
 session.json
 config.yaml
+kb.db
+kb.db-*
 *.log
 .collector-backup-*/

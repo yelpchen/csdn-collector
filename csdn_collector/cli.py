@@ -9,6 +9,7 @@ from rich.table import Table
 from .cleaner import SkipArticleError
 from .collector import collect_one
 from .config import load_settings
+from .kb_db import KnowledgeBase, DuplicateContentError
 from .downloader import Downloader
 from .downloader import WafChallengeError
 from .session_importer import BASE_DIR
@@ -25,7 +26,8 @@ def _collect(folder: str, out: Path, cookie: str, *, item: SearchItem | None = N
     counts = {"成功": 0, "跳过": 0, "失败": 0}
     try:
         settings = load_settings()
-        with closing(Downloader(settings.min_delay, settings.max_delay, cookie=cookie)) as downloader:
+        with closing(Downloader(settings.min_delay, settings.max_delay, cookie=cookie)) as downloader, closing(KnowledgeBase(out)) as kb:
+            kb.sync_from_output_dir()
             if item is None:
                 with console.status("正在搜索 CSDN 博客"):
                     items = search_csdn_blogs(downloader, folder, limit)
@@ -39,7 +41,7 @@ def _collect(folder: str, out: Path, cookie: str, *, item: SearchItem | None = N
                 for current in items:
                     try:
                         collected = collect_one(downloader, store, folder, current, settings,
-                                                lambda line: console.print(line, markup=False))
+                                                lambda line: console.print(line, markup=False), kb=kb)
                         if collected is None:
                             raise SkipArticleError("本地已存在")
                         _, path = collected
@@ -48,7 +50,7 @@ def _collect(folder: str, out: Path, cookie: str, *, item: SearchItem | None = N
                         counts["失败"] += 1
                         console.print(f"暂停采集  {exc}，请在 GUI 重新导入会话", markup=False)
                         break
-                    except SkipArticleError as exc:
+                    except (SkipArticleError, DuplicateContentError) as exc:
                         result, message = "跳过", str(exc)
                     except Exception as exc:
                         result, message = "失败", str(exc)

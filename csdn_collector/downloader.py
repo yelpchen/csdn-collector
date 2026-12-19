@@ -56,17 +56,20 @@ class Downloader:
         if self.stop.is_set():
             raise Stopped("任务已停止")
 
-    def _get(self, url: str, params: dict | None = None):
+    def _get(self, url: str, params: dict | None = None, *, rss_redirect=False):
         parts = urlsplit(url)
         article = parse_csdn_url(url) is not None
-        if not article and url != "https://so.csdn.net/api/v3/search":
-            raise ValueError("只允许查询 CSDN 搜索接口或标准博客文章")
+        rss = re.fullmatch(r"https://blog\.csdn\.net/([A-Za-z0-9_-]+)/rss/list", url)
+        feed = rss_redirect and re.fullmatch(r"https://rss\.csdn\.net/[A-Za-z0-9_-]+/rss/map", url)
+        author_list = url == "https://blog.csdn.net/community/home-api/v1/get-business-list"
+        if not (article or rss or feed or author_list or url == "https://so.csdn.net/api/v3/search"):
+            raise ValueError("只允许访问 CSDN 文章、搜索、博主 RSS 和列表接口")
         headers = {"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6"}
         synced = False
         if self.browser:
             headers.update(self.browser.headers)
             synced = "User-Agent" in headers or any(k.startswith("sec-ch-ua") for k in headers)
-            if article and parts.netloc.lower() == "blog.csdn.net":
+            if (article or rss or author_list) and parts.netloc.lower() == "blog.csdn.net":
                 headers["Cookie"] = self.browser.cookie
         for attempt in range(4):
             delay = random.uniform(self.min_delay, self.max_delay)
@@ -86,10 +89,15 @@ class Downloader:
             status = response.status_code
             if status in {401, 403, 521}:
                 raise WafChallengeError(f"访问验证或会话失效 (HTTP {status})")
+            if rss and status in (301, 302, 307, 308):
+                destination = f"https://rss.csdn.net/{rss[1]}/rss/map"
+                if response.headers.get("Location", "").rstrip("/") == destination:
+                    return self._get(destination, rss_redirect=True)
             if 300 <= status < 400 and re.search(r"login|port\.csdn|captcha|verify", response.headers.get("Location", ""), re.I):
                 raise WafChallengeError("站点要求登录或验证")
             if status == 200:
-                if article or response.text.lstrip().startswith("<"):
+                if article or (response.text.lstrip().startswith("<") and not
+                               ((rss or feed) and re.search(r"<(?:rss|feed|rdf:RDF)\b", response.text[:2048], re.I))):
                     check_page(response.text, article)
                 return response
             if status not in {408, 500, 502, 503, 504} or attempt == 3:

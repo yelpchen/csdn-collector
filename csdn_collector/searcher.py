@@ -13,14 +13,15 @@ def _count(value) -> int:
 
 
 def search_csdn_blogs(
-    downloader: Downloader, keyword: str, limit: int = 10, sort: str = "0"
+    downloader: Downloader, keyword: str, limit: int = 10, sort: str = "0",
+    *, max_pages: int | None = None
 ) -> list[SearchItem]:
     if not keyword.strip() or sort not in {"0", "new"}:
         raise ValueError("关键词不得为空，排序必须为 0 或 new")
     items = {}
     page = 1
     seen_pages = set()
-    while len(items) < limit:
+    while len(items) < limit and (max_pages is None or page <= max_pages):
         data = downloader.get_json(
             SEARCH_URL, {"q": keyword.strip(), "t": "blog", "p": page, "s": sort}
         )

@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 import yaml
 
 from .session_importer import BASE_DIR
+from .monitor import WatchItem
 
 CONFIG_PATH = BASE_DIR / "config.yaml"
 
@@ -19,10 +20,19 @@ class Settings:
     min_delay: float = 1.5
     max_delay: float = 3.0
     output_dir: str = "output"
+    simhash_enabled: bool = True
+    simhash_threshold: int = 3
+    monitor_enabled: bool = False
+    watch_items: tuple = ()
 
     def __post_init__(self):
-        if not all(type(v) is bool for v in (self.download_images, self.strip_watermark, self.overwrite)):
-            raise ValueError("三个开关必须为 true 或 false")
+        if not all(type(v) is bool for v in (self.download_images, self.strip_watermark, self.overwrite,
+                                             self.simhash_enabled, self.monitor_enabled)):
+            raise ValueError("开关必须为 true 或 false")
+        if type(self.simhash_threshold) is not int or not 0 <= self.simhash_threshold <= 64:
+            raise ValueError("SimHash 阈值必须为 0 到 64 的整数")
+        if len({(w.kind, w.value.casefold()) for w in self.watch_items}) != len(self.watch_items):
+            raise ValueError("列表中已存在该监控项")
         for value in (self.min_delay, self.max_delay):
             if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
                 raise ValueError("文章间隔必须为有限的非负数")
@@ -45,6 +55,7 @@ def load_settings(path: Path = CONFIG_PATH) -> Settings:
             return Settings()
         if not isinstance(raw, dict):
             raise ValueError("配置应为 YAML 键值对")
+        raw["watch_items"] = tuple(WatchItem(**v) for v in raw.get("watch_items", []))
         return Settings(**{k: v for k, v in raw.items() if k in Settings.__dataclass_fields__})
     except (yaml.YAMLError, TypeError, OverflowError) as exc:
         raise ValueError("配置格式错误，请检查 config.yaml") from exc

@@ -4,13 +4,42 @@
 
 支持关键词和博主增量巡检、SimHash 近似去重、本地 FTS5 中文全文检索，以及按分类和作者生成 Obsidian 目录。
 
-**Windows 64 位** · **Python 3.12** · **桌面 GUI / 命令行** · **PyInstaller 打包**
+**[下载 v0.3.0 安装包（Windows x64 · MSI · 19.4 MiB）](https://github.com/yelpchen/csdn-colletor/releases/download/v0.3.0/CSDN-Collector-0.3.0-x64.msi)** · [查看发布说明](https://github.com/yelpchen/csdn-colletor/releases/tag/v0.3.0)
 
-[快速开始](#快速开始) · [导入会话](#导入浏览器会话) · [图片与配置](#图片与高级设置) · [命令行](#命令行) · [常见问题](#常见问题)
+安装版自带运行环境，无需另装 Python。安装可离线完成，在线采集需要联网。
+
+[快速开始](#快速开始) · [导入会话](#导入浏览器会话) · [图片与配置](#图片与高级设置) · [定时监控](#博主与定时监控) · [本地知识库](#本地知识库) · [命令行](#命令行) · [常见问题](#常见问题)
 
 ## 快速开始
 
-已有 Windows 程序包时，先完整解压，再双击 `csdn-collector.exe`。请保留同级的 `_internal` 目录。运行打包版无需安装 Python。
+### 在 Windows 上安装
+
+1. [下载 CSDN-Collector-0.3.0-x64.msi](https://github.com/yelpchen/csdn-colletor/releases/download/v0.3.0/CSDN-Collector-0.3.0-x64.msi)。如果从 Releases 页面下载，请在 **Assets** 下选择 `.msi` 文件。
+2. 双击安装包，按需勾选 **创建桌面快捷方式**，点击 **安装**。程序安装到当前用户的 `%LOCALAPPDATA%\Programs\CSDN Collector`。
+3. 安装完成后，在开始菜单搜索 **CSDN Collector**，或双击桌面快捷方式启动。接下来可以[保存第一篇文章](#保存第一篇文章)。
+
+<details>
+<summary>校验安装包完整性（SHA-256）</summary>
+
+v0.3.0 安装包未进行代码签名。请从本仓库的 Releases 页面下载，在文件所在目录打开 PowerShell，执行以下命令。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\CSDN-Collector-0.3.0-x64.msi
+```
+
+将输出中的 `Hash` 与下方值比较，字母大小写不影响结果。如果不一致，请勿运行该文件。
+
+```text
+9a58fe8a41f2231c25c45f7a948b091686b964bdb55be200d15b3b38f7184414
+```
+
+</details>
+
+**从便携版迁移**　安装版不会自动导入旧会话和笔记。在 **图片与高级设置** 中将默认输出目录设为原来的 `output` 目录，保存后到 **本地知识库** 点击 **重新扫描本地目录**。需要在线采集时，可在新程序中[重新导入会话](#导入浏览器会话)。
+
+**卸载**　关闭程序，在 Windows 设置的 **应用 → 已安装的应用** 中找到 **CSDN Collector**，选择 **卸载**。卸载会保留个人配置、文章、知识库和会话文件。若不想保留登录凭证，请在卸载前点击 **清除会话**。
+
+### 从源码运行
 
 从 GitHub 克隆或下载源码时，需要 **64 位 Python 3.12**，安装时保留 Tcl/Tk 组件。以下命令在 Windows PowerShell 中运行，已在 Python 3.12.10 和 Tk 8.6 环境验证。
 

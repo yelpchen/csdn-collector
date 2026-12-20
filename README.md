@@ -8,7 +8,7 @@
 
 安装版自带运行环境，无需另装 Python。安装可离线完成，在线采集需要联网。
 
-[快速开始](#快速开始) · [导入会话](#导入浏览器会话) · [图片与配置](#图片与高级设置) · [定时监控](#博主与定时监控) · [本地知识库](#本地知识库) · [命令行](#命令行) · [常见问题](#常见问题)
+[快速开始](#快速开始) · [导入会话](#导入浏览器会话) · [图片与配置](#图片与高级设置) · [定时监控](#博主与定时监控) · [本地知识库](#本地知识库) · [命令行](#命令行) · [常见问题](#常见问题) · [项目参考与致谢](#项目参考与致谢)
 
 ## 快速开始
 
@@ -169,3 +169,32 @@ watch_items:
 | 文章已保存但缺少图片 | 查看日志是否出现图片下载警告，确认已开启下载图片。对本地已有文章还需开启覆盖重采。 |
 
 请仅保存有权访问和使用的内容，遵守站点规则、作者授权和访问频率限制。
+
+## 项目参考与致谢
+
+感谢以下项目的作者和维护者。前期调研时，我们查阅了这些项目的文档和部分源码，了解如何发现文章、提取正文并导出 Markdown。使用本工具无需安装这四个项目。
+
+| 参考项目 | 调研内容 |
+| --- | --- |
+| [Qalxry/csdn2md](https://github.com/Qalxry/csdn2md) | 从博主主页和专栏收集文章链接，定位正文，将 KaTeX 公式和代码块转换为 Markdown。 |
+| [axzml/CSDNExporter](https://github.com/axzml/CSDNExporter) | 单篇文章导出、专栏批量导出，以及从 HTML 正文生成 Markdown 的流程。 |
+| [ds19991999/csdn-spider](https://github.com/ds19991999/csdn-spider) | 按博主用户名查找文章，以及配置请求头和 Cookie 的方式。 |
+| [didilili/MagicMD](https://github.com/didilili/MagicMD) | 根据已有的 URL 列表批量转换文章，跳过已导出的文件。 |
+
+### 直接依赖与构建工具
+
+下表列出 [requirements.txt](requirements.txt) 中的全部项目。使用 Windows 安装版时无需手动安装这些依赖。
+
+| 项目 | 在本工具中的用途 |
+| --- | --- |
+| [curl_cffi](https://github.com/lexiforest/curl_cffi) | 发送搜索、博主巡检、文章和图片下载请求。 |
+| [certifi](https://github.com/certifi/python-certifi) | 为 HTTPS 证书验证提供根证书集合，随桌面程序一起打包。 |
+| [Beautiful Soup 4](https://www.crummy.com/software/BeautifulSoup/bs4/) | 解析 HTML，识别正文截断提示，提取元数据并清理正文。 |
+| [markdownify](https://github.com/matthewwithanm/python-markdownify) | 将清洗后的 HTML 正文转换为 Markdown。 |
+| [PyYAML](https://github.com/yaml/pyyaml) | 读写配置文件，解析已有 Markdown 文件头部的 YAML 元数据。 |
+| [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) | 构建采集、设置、定时监控和本地知识库界面。 |
+| [Typer](https://github.com/fastapi/typer) | 定义命令行命令和参数。 |
+| [Rich](https://github.com/Textualize/rich) | 在终端显示采集进度和统计信息。 |
+| [PyInstaller](https://github.com/pyinstaller/pyinstaller) | 将 Python 程序和运行依赖打包为 Windows 桌面程序。 |
+
+本地知识库通过 Python 标准库 `sqlite3` 调用 [SQLite FTS5](https://www.sqlite.org/fts5.html) 进行全文检索。64 位 SimHash 近似去重使用 `hashlib` 实现，博主 RSS 解析使用 `xml.etree.ElementTree`。
